@@ -39,6 +39,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .unit { color: var(--muted); font-size: 13px; }
 .fb { display: flex; justify-content: center; gap: 28px; font-size: 17px; }
 .fb b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+[hidden] { display: none !important; }  /* Artifact 以外（GitHub Pages）では .ab の display が hidden に勝つ */
 .ab { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
 .ab button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 #mark { text-align: center; font-size: 17px; color: var(--sky); cursor: pointer; }
@@ -186,7 +187,7 @@ function draw() {
   });
   // ティー→グリーンの線
   ctx.setLineDash([6 * dpr, 6 * dpr]); ctx.strokeStyle = col("muted"); ctx.lineWidth = 1.5 * dpr;
-  h.tees.forEach(t => { ctx.beginPath(); ctx.moveTo(...P(t)); ctx.lineTo(...P(o)); ctx.stroke(); });
+  h.tees.forEach(t => { ctx.beginPath(); ctx.moveTo(...P(t)); ctx.lineTo(...P(green().center)); ctx.stroke(); });
   ctx.setLineDash([]);
   const dot = (p, rr, fill) => { ctx.beginPath(); ctx.arc(...P(p), rr * dpr, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
   [h.green, h.greenB].filter(Boolean).forEach(gr => {
