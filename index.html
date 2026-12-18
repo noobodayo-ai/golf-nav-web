@@ -1,0 +1,282 @@
+<title>ゴルフナビ Web</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+JP:wght@400;700&display=swap">
+<style>
+/* 上: 時計と同じ距離表示 / 下: ホール図（タップで現在地を置く） */
+:root {
+  --bg: #eef2ec; --panel: #ffffff; --fg: #1c241d; --muted: #66705f; --line: #d3dacd;
+  --accent: #2f7d4f; --sky: #1f6fa8; --warn: #b26a00;
+  --rough: #dfe8d6; --fairway: #9fcf86; --green: #4caf50; --bunker: #e8d9a8; --water: #7fb6e0;
+  --digits: "Barlow Condensed", "Helvetica Neue", Arial, sans-serif;
+  --text: "Noto Sans JP", "Hiragino Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1410; --panel: #18201a; --fg: #eef3ea; --muted: #97a291; --line: #2c372d;
+  --accent: #6cc48f; --sky: #81c4f2; --warn: #ffb300;
+  --rough: #1d2a1f; --fairway: #2f5a2c; --green: #3f9a49; --bunker: #8a7a4d; --water: #2f5f86; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1410; --panel: #18201a; --fg: #eef3ea; --muted: #97a291; --line: #2c372d;
+  --accent: #6cc48f; --sky: #81c4f2; --warn: #ffb300;
+  --rough: #1d2a1f; --fairway: #2f5a2c; --green: #3f9a49; --bunker: #8a7a4d; --water: #2f5f86; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--text); font-size: 15px; }
+.wrap { max-width: 460px; margin: 0 auto; padding-block: 12px 24px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 12px; }
+select, button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+select { width: 100%; padding: 10px; }
+button { padding: 10px 14px; cursor: pointer; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+.holebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.holebar button { font-size: 22px; width: 56px; }
+#holeName { font-weight: 700; font-size: 18px; text-align: center; }
+#holeName small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.big { text-align: center; padding-block: 4px; }
+#center { font-family: var(--digits); font-weight: 700; font-size: 96px; line-height: 1; font-variant-numeric: tabular-nums; }
+#center.stale { color: var(--muted); }
+.unit { color: var(--muted); font-size: 13px; }
+.fb { display: flex; justify-content: center; gap: 28px; font-size: 17px; }
+.fb b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.ab { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.ab button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+#mark { text-align: center; font-size: 17px; color: var(--sky); cursor: pointer; }
+#mark b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
+#move[aria-pressed="true"] { border-color: var(--sky); color: var(--sky); }
+#msg { text-align: center; color: var(--warn); font-size: 14px; min-height: 1.4em; }
+canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; border-radius: 16px; background: var(--rough); touch-action: manipulation; cursor: crosshair; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row button { flex: 1; }
+#gps[aria-pressed="true"] { border-color: var(--sky); color: var(--sky); }
+.note { color: var(--muted); font-size: 13px; line-height: 1.6; }
+</style>
+
+<div class="wrap">
+  <select id="course" aria-label="コース"></select>
+
+  <section class="card">
+    <div class="holebar">
+      <button id="prev" aria-label="前のホール">−</button>
+      <div id="holeName"></div>
+      <button id="next" aria-label="次のホール">＋</button>
+    </div>
+    <div class="big">
+      <div id="center">--</div>
+      <div class="unit">センターまで（ヤード）</div>
+    </div>
+    <div class="fb"><span>手前<b id="front">--</b></span><span>奥<b id="back">--</b></span></div>
+    <div class="ab" id="ab" hidden>
+      <button id="gA" aria-pressed="true">Aグリーン</button>
+      <button id="gB" aria-pressed="false">Bグリーン</button>
+    </div>
+    <div id="mark" hidden></div>
+    <div id="msg"></div>
+  </section>
+
+  <canvas id="map" aria-label="ホール図。タップした所までの距離を測ります"></canvas>
+
+  <div class="row">
+    <button id="tee">ティーに戻す</button>
+    <button id="move" aria-pressed="false">現在地を動かす</button>
+    <button id="gps" aria-pressed="false">GPSを使う</button>
+  </div>
+  <p class="note">図をタップすると、今いる所からそこ（バンカーの縁など）までの距離を出します。表示を押すと消えます。<br>「現在地を動かす」を押してから図をタップすると、そこに立っているものとして試せます（家で試す用）。
+    GPSは、このページを手元のブラウザで直接開いたときだけ動きます。高低差は時計版だけです。<br>ホール図は国土地理院の年度別空中写真を加工して作成しています。</p>
+</div>
+
+<script src="courses.js"></script>
+<script>
+const YD = 1 / 0.9144, OFF_COURSE_M = 250, POOR_ACC_M = 20;
+const $ = id => document.getElementById(id);
+const C = window.COURSES || [];
+
+// ---- 距離計算（watch の Geo.kt と同じ式） ----
+const rad = d => d * Math.PI / 180;
+const mLat = lat => { const p = rad(lat); return 111132.92 - 559.82 * Math.cos(2 * p) + 1.175 * Math.cos(4 * p) - 0.0023 * Math.cos(6 * p); };
+const mLon = lat => { const p = rad(lat); return 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p) + 0.118 * Math.cos(5 * p); };
+const xy = (p, o) => [(p.lon - o.lon) * mLon(o.lat), (p.lat - o.lat) * mLat(o.lat)];
+const ll = (x, y, o) => ({ lat: o.lat + y / mLat(o.lat), lon: o.lon + x / mLon(o.lat) });
+const dist = (a, b) => Math.hypot(...xy(b, a));
+// Course.kt の distanceToHoleM: ティー〜グリーンの線分までの距離
+function toHole(p, h) {
+  const [px, py] = xy(p, h.green.center);
+  if (!h.tees.length) return Math.hypot(px, py);
+  return Math.min(...h.tees.map(t => {
+    const [tx, ty] = xy(t, h.green.center), l2 = tx * tx + ty * ty;
+    const u = l2 ? Math.min(1, Math.max(0, (px * tx + py * ty) / l2)) : 0;
+    return Math.hypot(px - u * tx, py - u * ty);
+  }));
+}
+
+// ---- 状態 ----
+let ci = 0, hi = 0, useB = false, me = null, mark = null, moveMe = false, gpsWatch = null, manualUntil = 0, stale = false;
+const course = () => C[ci], hole = () => course().holes[hi];
+const green = () => (useB && hole().greenB) || hole().green;
+
+C.forEach((c, i) => $("course").add(new Option(`${c.name}（${c.holes.length}ホール）`, i)));
+
+function setHole(i) { const n = course().holes.length; hi = (i + n) % n; useB = false; mark = null; }
+function toTee() { const t = hole().tees[0]; me = t ? { lat: t.lat, lon: t.lon } : null; stale = false; }
+
+// ---- 表示 ----
+function render() {
+  const h = hole(), g = green();
+  $("holeName").innerHTML = "";
+  $("holeName").append(h.label, Object.assign(document.createElement("small"), { textContent: `PAR${h.par}` }));
+  $("ab").hidden = !h.greenB;
+  $("gA").setAttribute("aria-pressed", !useB); $("gB").setAttribute("aria-pressed", useB);
+  let msg = "";
+  const show = me && toHole(me, h) <= OFF_COURSE_M;
+  if (!me) msg = gpsWatch !== null ? "GPSの位置を待っています…" : "「現在地を動かす」で現在地を置いてください";
+  else if (!show) msg = "ホールから離れています（250m以上）";
+  else if (stale) msg = "⚠ 位置の精度が低いか、古い値です";
+  const yd = p => show ? Math.round(dist(me, p) * YD) : "--";
+  $("center").textContent = yd(g.center);
+  $("center").className = stale ? "stale" : "";
+  $("front").textContent = yd(g.front); $("back").textContent = yd(g.back);
+  $("mark").hidden = !mark;
+  if (mark) {
+    $("mark").innerHTML = "";
+    $("mark").append("✕ 印まで", Object.assign(document.createElement("b"), { textContent: yd(mark) }),
+      `yd（印→センター ${Math.round(dist(mark, g.center) * YD)}）`);
+  }
+  $("msg").textContent = msg;
+  draw();
+}
+
+// ホール図: グリーンセンター原点、ティー→グリーンが上向きになるよう回す
+let view = null;
+function draw() {
+  const cv = $("map"), r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const ctx = cv.getContext("2d"), css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue("--" + n).trim();
+  const h = hole(), o = h.green.center;
+  const t0 = h.tees[0] ? xy(h.tees[0], o) : [0, -1];
+  const ang = Math.atan2(-t0[0], -t0[1]); // ティーから見たグリーン方向（北からの角度）
+  const rot = ([x, y]) => [x * Math.cos(ang) - y * Math.sin(ang), x * Math.sin(ang) + y * Math.cos(ang)];
+  const pts = [[0, 0], ...h.tees.map(t => xy(t, o))];
+  if (h.greenB) pts.push(xy(h.greenB.center, o));
+  (h.polys || []).forEach(pg => pg.points.forEach(p => pts.push(xy(p, o))));
+  const R = pts.map(rot);
+  // 切り抜き図は (u=右, v=ティーから前方) なので、回した座標では (u, v-L) にそのまま置ける
+  const m = h.map, Lw = Math.hypot(...t0);
+  if (m) R.push([m.b[0], m.b[2] - Lw], [m.b[1], m.b[3] - Lw]);
+  let x0 = Math.min(...R.map(p => p[0])) - 40, x1 = Math.max(...R.map(p => p[0])) + 40;
+  let y0 = Math.min(...R.map(p => p[1])) - 40, y1 = Math.max(...R.map(p => p[1])) + 40;
+  const s = Math.min(cv.width / (x1 - x0), cv.height / (y1 - y0));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const P = p => { const [x, y] = rot(xy(p, o)); return [cv.width / 2 + (x - cx) * s, cv.height / 2 - (y - cy) * s]; };
+  view = { s, cx, cy, ang, o, w: cv.width, h: cv.height, dpr };
+
+  ctx.fillStyle = col("rough"); ctx.fillRect(0, 0, cv.width, cv.height);
+  if (m) {
+    const img = mapImg(m.src);
+    if (img.complete && img.naturalWidth) {
+      // 図の L と画面の L の差（数十cm）は図をグリーン基準に合わせて吸収する
+      const X = u => cv.width / 2 + (u - cx) * s, Y = v => cv.height / 2 - (v - m.L - cy) * s;
+      ctx.drawImage(img, X(m.b[0]), Y(m.b[3]), (m.b[1] - m.b[0]) * s, (m.b[3] - m.b[2]) * s);
+    }
+  }
+  const order = { fairway: 0, water: 1, bunker: 2, green: 3 };
+  [...(h.polys || [])].sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9)).forEach(pg => {
+    if (!col(pg.type) || pg.type === "ob") return;
+    ctx.beginPath(); pg.points.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...P(p))); ctx.closePath();
+    ctx.fillStyle = col(pg.type); ctx.fill();
+  });
+  // ティー→グリーンの線
+  ctx.setLineDash([6 * dpr, 6 * dpr]); ctx.strokeStyle = col("muted"); ctx.lineWidth = 1.5 * dpr;
+  h.tees.forEach(t => { ctx.beginPath(); ctx.moveTo(...P(t)); ctx.lineTo(...P(o)); ctx.stroke(); });
+  ctx.setLineDash([]);
+  const dot = (p, rr, fill) => { ctx.beginPath(); ctx.arc(...P(p), rr * dpr, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
+  [h.green, h.greenB].filter(Boolean).forEach(gr => {
+    const on = gr === green();
+    if (m) { ctx.beginPath(); ctx.arc(...P(gr.center), 13 * dpr, 0, 7); } else dot(gr.center, 13, col("green"));
+    ctx.lineWidth = (on ? 3 : 1) * dpr; ctx.strokeStyle = on ? col("fg") : col("muted"); ctx.stroke();
+    if (on) { dot(gr.front, 3, col("fg")); dot(gr.back, 3, col("fg")); }
+  });
+  h.tees.forEach(t => dot(t, 5, col("fg")));
+  if (me) {
+    const g = green();
+    ctx.strokeStyle = col("sky"); ctx.lineWidth = 2 * dpr;
+    ctx.beginPath(); ctx.moveTo(...P(me)); ctx.lineTo(...P(g.center)); ctx.stroke();
+    dot(me, 8, col("sky")); ctx.lineWidth = 2 * dpr; ctx.strokeStyle = col("panel"); ctx.stroke();
+  }
+  if (mark) {
+    if (me) { ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.strokeStyle = col("fg"); ctx.lineWidth = 2 * dpr;
+      ctx.beginPath(); ctx.moveTo(...P(me)); ctx.lineTo(...P(mark)); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.beginPath(); ctx.arc(...P(mark), 9 * dpr, 0, 7); ctx.lineWidth = 5 * dpr; ctx.strokeStyle = "#000"; ctx.stroke();
+    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "#ff5a3c"; ctx.stroke(); dot(mark, 2, "#ff5a3c");
+  }
+}
+
+const imgs = {};
+function mapImg(src) {
+  if (!imgs[src]) { imgs[src] = new Image(); imgs[src].onload = draw; imgs[src].src = src; }
+  return imgs[src];
+}
+
+// 画面座標 → 緯度経度（draw の逆）
+function fromCanvas(ev) {
+  const r = $("map").getBoundingClientRect(), v = view;
+  const px = (ev.clientX - r.left) * v.dpr, py = (ev.clientY - r.top) * v.dpr;
+  const x = (px - v.w / 2) / v.s + v.cx, y = -(py - v.h / 2) / v.s + v.cy;
+  const c = Math.cos(-v.ang), s = Math.sin(-v.ang);
+  return ll(x * c - y * s, x * s + y * c, v.o);
+}
+
+// ---- GPS（見えている間だけ。時計版と同じく、精度20m超・10秒以上古い値は⚠） ----
+let lastFix = 0;
+function nearestHole(p) {
+  let best = null;
+  C.forEach((c, i) => c.holes.forEach((h, j) => { const d = toHole(p, h); if (!best || d < best.d) best = { d, i, j }; }));
+  return best;
+}
+function onFix(pos) {
+  me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+  lastFix = pos.timestamp || Date.now(); stale = pos.coords.accuracy > POOR_ACC_M || Date.now() - lastFix > 10000;
+  // ponytail: 自動ホール判定は最寄りの線分だけ。時計版のバタつき防止（2回連続）は入れていない
+  const n = nearestHole(me);
+  if (!stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi)) {
+    ci = n.i; $("course").value = ci; setHole(n.j);
+  }
+  render();
+}
+function gpsOn(on) {
+  if (gpsWatch !== null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+  $("gps").setAttribute("aria-pressed", on);
+  $("gps").textContent = on ? "GPSを止める" : "GPSを使う";
+  if (!on) { stale = !!(me && lastFix); return render(); } // 止めた後に残るGPS位置は古くなるので⚠のまま
+  if (!navigator.geolocation) { $("msg").textContent = "このブラウザは位置情報が使えません"; return gpsOn(false); }
+  me = null; lastFix = 0; // ティーの仮位置をGPSの値と見間違えないよう、最初の位置が来るまで距離は出さない
+  gpsWatch = navigator.geolocation.watchPosition(onFix, e => {
+    navigator.geolocation.clearWatch(gpsWatch);
+    $("gps").setAttribute("aria-pressed", false); $("gps").textContent = "GPSを使う"; gpsWatch = null;
+    $("msg").textContent = e.code === 1 ? "位置情報が許可されていません（この画面ではGPSは使えません）" : "位置が取れませんでした";
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+setInterval(() => { if (gpsWatch !== null && lastFix && Date.now() - lastFix > 10000 && !stale) { stale = true; render(); } }, 1000);
+document.addEventListener("visibilitychange", () => { if (document.hidden && gpsWatch !== null) gpsOn(false); });
+
+// ---- 操作 ----
+$("course").onchange = e => { ci = +e.target.value; setHole(0); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
+$("prev").onclick = () => { setHole(hi - 1); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
+$("next").onclick = () => { setHole(hi + 1); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
+$("gA").onclick = () => { useB = false; render(); };
+$("gB").onclick = () => { useB = true; render(); };
+$("tee").onclick = () => { if (gpsWatch !== null) gpsOn(false); toTee(); render(); };
+$("gps").onclick = () => gpsOn(gpsWatch === null);
+$("map").onclick = ev => {
+  const p = fromCanvas(ev);
+  if (moveMe) { if (gpsWatch !== null) gpsOn(false); stale = false; me = p; moveMe = false; $("move").setAttribute("aria-pressed", false); }
+  else mark = p;
+  render();
+};
+$("move").onclick = () => { moveMe = !moveMe; $("move").setAttribute("aria-pressed", moveMe); };
+$("mark").onclick = () => { mark = null; render(); };
+addEventListener("resize", draw);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+if (!C.length) $("msg").textContent = "コースデータ（courses.js）が読み込めませんでした";
+else { toTee(); render(); }
+</script>
