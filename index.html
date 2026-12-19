@@ -67,6 +67,7 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
       <div class="unit">センターまで（ヤード）</div>
     </div>
     <div class="fb"><span>手前<b id="front">--</b></span><span>奥<b id="back">--</b></span></div>
+    <div class="fb"><span>高低差<b id="dh">--</b></span><span>打つ距離<b id="play">--</b></span></div>
     <div class="ab" id="ab" hidden>
       <button id="gA" aria-pressed="true">Aグリーン</button>
       <button id="gB" aria-pressed="false">Bグリーン</button>
@@ -83,7 +84,7 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
     <button id="gps" aria-pressed="false">GPSを使う</button>
   </div>
   <p class="note">図をタップすると、今いる所からそこ（バンカーの縁など）までの距離を出します。表示を押すと消えます。<br>「現在地を動かす」を押してから図をタップすると、そこに立っているものとして試せます（家で試す用）。
-    GPSは、このページを手元のブラウザで直接開いたときだけ動きます。高低差は時計版だけです。<br>ホール図は国土地理院の年度別空中写真を加工して作成しています。</p>
+    GPSは、このページを手元のブラウザで直接開いたときだけ動きます。高低差は国土地理院の標高（5mメッシュ）から出しています。<br>ホール図は国土地理院の年度別空中写真を加工して作成しています。</p>
 </div>
 
 <script src="courses.js"></script>
@@ -108,6 +109,38 @@ function toHole(p, h) {
     const u = l2 ? Math.min(1, Math.max(0, (px * tx + py * ty) / l2)) : 0;
     return Math.hypot(px - u * tx, py - u * ty);
   }));
+}
+
+// ---- 標高（watch の Dem と同じ: 地理院 dem5a z15 PNG、双線形補間） ----
+const DZ = 15, tiles = {};
+function demTile(tx, ty) {
+  const k = `${tx}/${ty}`;
+  if (!(k in tiles)) {
+    tiles[k] = undefined; // 読み込み中
+    fetch(`dem/${DZ}/${k}.png`).then(r => r.ok ? r.blob() : Promise.reject())
+      .then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))
+      .then(bm => { const c = document.createElement("canvas"); c.width = c.height = 256;
+        const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(bm, 0, 0); tiles[k] = x.getImageData(0, 0, 256, 256).data; })
+      .catch(() => { tiles[k] = null; }).then(render);
+  }
+  return tiles[k];
+}
+function height(px, py) { // undefined=読み込み中, null=無効
+  const tx = Math.floor(px / 256), ty = Math.floor(py / 256), t = demTile(tx, ty);
+  if (!t) return t;
+  const i = ((py - ty * 256) * 256 + px - tx * 256) * 4, v = t[i] << 16 | t[i + 1] << 8 | t[i + 2];
+  return v === 0x800000 ? null : (v < 0x800000 ? v : v - 0x1000000) * 0.01;
+}
+function elevation(p) {
+  const n = 256 * 2 ** DZ, r = rad(p.lat);
+  const gx = (p.lon + 180) / 360 * n - 0.5, gy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n - 0.5;
+  const x = Math.floor(gx), y = Math.floor(gy), tx = gx - x, ty = gy - y;
+  const h = [height(x, y), height(x + 1, y), height(x, y + 1), height(x + 1, y + 1)];
+  if (h.includes(undefined)) return null;
+  const ok = h.filter(v => v !== null);
+  if (!ok.length) return null;
+  if (ok.length < 4) return ok.reduce((a, b) => a + b) / ok.length;
+  return h[0] * (1 - tx) * (1 - ty) + h[1] * tx * (1 - ty) + h[2] * (1 - tx) * ty + h[3] * tx * ty;
 }
 
 // ---- 状態 ----
@@ -136,6 +169,10 @@ function render() {
   $("center").textContent = yd(g.center);
   $("center").className = stale ? "stale" : "";
   $("front").textContent = yd(g.front); $("back").textContent = yd(g.back);
+  const e0 = show && elevation(me), e1 = show && elevation(g.center);
+  const dYd = typeof e0 === "number" && typeof e1 === "number" ? Math.round((e1 - e0) * YD) : null;
+  $("dh").textContent = dYd === null ? "--" : (dYd >= 0 ? "+" : "") + dYd;
+  $("play").textContent = dYd === null ? "--" : Math.round(dist(me, g.center) * YD) + dYd;
   $("mark").hidden = !mark;
   if (mark) {
     $("mark").innerHTML = "";
