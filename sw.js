@@ -5,7 +5,7 @@ self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c =>
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || e.request.cache === "reload") return; // 保存時は必ず取り直す
   const scope = new URL("./", location).pathname, page = url.pathname === scope || url.pathname === scope + "index.html";
   if (page || url.pathname === scope + "courses.js") {  // 図や packs/ を別タブで開いたときにページの保存版を上書きしない
     const key = page ? new URL("./", location).href : url.href;
