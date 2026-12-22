@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>ゴルフナビ Web</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -42,6 +43,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 [hidden] { display: none !important; }  /* Artifact 以外（GitHub Pages）では .ab の display が hidden に勝つ */
 .ab { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
 .ab button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+#shot { text-align: center; font-size: 17px; }
+#shot b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
 #mark { text-align: center; font-size: 17px; color: var(--sky); cursor: pointer; }
 #mark b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
 #move[aria-pressed="true"] { border-color: var(--sky); color: var(--sky); }
@@ -55,6 +58,11 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
 
 <div class="wrap">
   <select id="course" aria-label="コース"></select>
+  <div class="row" id="offline" hidden>
+    <button id="save">このコースを保存（圏外用）</button>
+    <span class="note" id="saved"></span>
+  </div>
+  <div class="row" id="near" hidden></div>
 
   <section class="card">
     <div class="holebar">
@@ -67,11 +75,12 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
       <div class="unit">センターまで（ヤード）</div>
     </div>
     <div class="fb"><span>手前<b id="front">--</b></span><span>奥<b id="back">--</b></span></div>
-    <div class="fb"><span>高低差<b id="dh">--</b></span><span>打つ距離<b id="play">--</b></span></div>
+    <div class="fb" id="elev"><span>高低差<b id="dh">--</b></span><span>打つ距離<b id="play">--</b></span></div>
     <div class="ab" id="ab" hidden>
       <button id="gA" aria-pressed="true">Aグリーン</button>
       <button id="gB" aria-pressed="false">Bグリーン</button>
     </div>
+    <div id="shot" hidden></div>
     <div id="mark" hidden></div>
     <div id="msg"></div>
   </section>
@@ -83,7 +92,11 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
     <button id="move" aria-pressed="false">現在地を動かす</button>
     <button id="gps" aria-pressed="false">GPSを使う</button>
   </div>
-  <p class="note">図をタップすると、今いる所からそこ（バンカーの縁など）までの距離を出します。表示を押すと消えます。<br>「現在地を動かす」を押してから図をタップすると、そこに立っているものとして試せます（家で試す用）。
+  <div class="row">
+    <button id="shotBtn">ここから打つ</button>
+    <label><input type="checkbox" id="comp"> 競技モード（高低差を出さない）</label>
+  </div>
+  <p class="note">図をタップすると、今いる所からそこ（バンカーの縁など）までの距離を出します。表示を押すと消えます。<br>飛距離は、打つ前に「ここから打つ」を押し、ボールの所で見ます。次に打つ前にまた押してください。<br>「現在地を動かす」を押してから図をタップすると、そこに立っているものとして試せます（家で試す用）。
     GPSは、このページを手元のブラウザで直接開いたときだけ動きます。高低差は国土地理院の標高（5mメッシュ）から出しています。<br>ホール図は国土地理院の年度別空中写真を加工して作成しています。</p>
 </div>
 
@@ -144,6 +157,8 @@ function elevation(p) {
 }
 
 // ---- 状態 ----
+let shotFrom = null, comp = false;
+try { comp = localStorage.getItem("comp") === "1"; } catch {}
 let ci = 0, hi = 0, useB = false, me = null, mark = null, moveMe = false, gpsWatch = null, manualUntil = 0, stale = false;
 const course = () => C[ci], hole = () => course().holes[hi];
 const green = () => (useB && hole().greenB) || hole().green;
@@ -169,7 +184,10 @@ function render() {
   $("center").textContent = yd(g.center);
   $("center").className = stale ? "stale" : "";
   $("front").textContent = yd(g.front); $("back").textContent = yd(g.back);
-  const e0 = show && elevation(me), e1 = show && elevation(g.center);
+  $("elev").hidden = comp;
+  $("shot").hidden = !(shotFrom && me);
+  if (shotFrom && me) { $("shot").innerHTML = ""; $("shot").append("飛距離", Object.assign(document.createElement("b"), { textContent: Math.round(dist(shotFrom, me) * YD) }), "yd"); }
+  const e0 = !comp && show && elevation(me), e1 = show && elevation(g.center);
   const dYd = typeof e0 === "number" && typeof e1 === "number" ? Math.round((e1 - e0) * YD) : null;
   $("dh").textContent = dYd === null ? "--" : (dYd >= 0 ? "+" : "") + dYd;
   $("play").textContent = dYd === null ? "--" : Math.round(dist(me, g.center) * YD) + dYd;
@@ -276,8 +294,11 @@ function onFix(pos) {
   // ponytail: 自動ホール判定は最寄りの線分だけ。時計版のバタつき防止（2回連続）は入れていない
   const n = nearestHole(me);
   if (!stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi)) {
+    const changed = n.i !== ci;
     ci = n.i; $("course").value = ci; setHole(n.j);
+    if (changed && !$("offline").hidden) showSaved().catch(() => {});
   }
+  if (pos.coords.accuracy <= 200 && !$("offline").hidden) showNear(me).catch(() => {}); // 駐車場など精度が粗くても候補は出す
   render();
 }
 function gpsOn(on) {
@@ -311,10 +332,84 @@ $("map").onclick = ev => {
   render();
 };
 $("move").onclick = () => { moveMe = !moveMe; $("move").setAttribute("aria-pressed", moveMe); };
+$("shotBtn").onclick = () => { if (me) { shotFrom = { ...me }; render(); } };
+$("comp").checked = comp;
+$("comp").onchange = e => { comp = e.target.checked; try { localStorage.setItem("comp", comp ? "1" : "0"); } catch {} render(); };
 $("mark").onclick = () => { mark = null; render(); };
 addEventListener("resize", draw);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 
+// ---- 圏外用の保存（sw.js が保存した図・標高とページ自体を通信なしで返す） ----
+const SAVE_MAX = 5, cacheKey = c => "course:" + c.name;
+function courseFiles(c) {
+  const files = new Set(), pts = [], n = 2 ** DZ;
+  const walk = v => { if (v && typeof v === "object") { if ("lat" in v && "lon" in v) pts.push(v); else Object.values(v).forEach(walk); } };
+  c.holes.forEach(h => { if (h.map) files.add(h.map.src); walk(h.tees); walk(h.green); walk(h.greenB); });
+  const xs = pts.map(p => Math.floor((p.lon + 180) / 360 * n));
+  const ys = pts.map(p => Math.floor((1 - Math.asinh(Math.tan(rad(p.lat))) / Math.PI) / 2 * n));
+  for (let x = Math.min(...xs) - 1; x <= Math.max(...xs) + 1; x++)
+    for (let y = Math.min(...ys) - 1; y <= Math.max(...ys) + 1; y++) files.add(`dem/${DZ}/${x}/${y}.png`);
+  return [...files];
+}
+async function savedNames() { return (await caches.keys()).filter(k => k.startsWith("course:")); }
+// 最後に使った時刻（6コース目を保存したとき、一番使っていないものを消すため）
+let used = {};
+try { used = JSON.parse(localStorage.getItem("used") || "{}"); } catch {}
+const touch = k => { used[k] = Date.now(); try { localStorage.setItem("used", JSON.stringify(used)); } catch {} };
+async function showSaved() {
+  const names = await savedNames(), on = names.includes(cacheKey(course()));
+  if (on) touch(cacheKey(course()));
+  $("save").textContent = on ? "このコースの保存を消す" : "このコースを保存（圏外用）";
+  $("saved").textContent = names.length ? `保存済み ${names.length}/${SAVE_MAX}: ${names.map(k => k.slice(7)).join("、")}` : `圏外でも使うには保存（${SAVE_MAX}コースまで。6つ目を保存すると一番使っていないものを消します）`;
+}
+async function saveCourse(c) {
+  if ($("save").disabled) return; // 保存中は次を受け付けない
+  const k = cacheKey(c), files = courseFiles(c), got = [];
+  $("save").disabled = true;
+  try {
+    // 全部そろってから書く（途中で圏外になったら何も保存しない）。範囲の端で標高が無いタイル（404）は飛ばす
+    for (const f of files) {
+      $("saved").textContent = `${c.name} を保存中 ${got.length}/${files.length}`;
+      const r = await fetch(f, { cache: "reload" });
+      if (r.ok) got.push([f, r]); else if (r.status !== 404 || !f.startsWith("dem/")) throw 0; // 図の欠けは失敗にする
+    }
+    const cache = await caches.open(k);
+    for (const [f, r] of got) await cache.put(f, r);
+    touch(k);
+    const names = await savedNames();
+    if (names.length > SAVE_MAX) await caches.delete(names.filter(n => n !== k).sort((a, b) => (used[a] || 0) - (used[b] || 0))[0]);
+    navigator.storage?.persist?.();
+    await showSaved();
+  } catch { await caches.delete(k); $("saved").textContent = "保存できませんでした。電波のある所でもう一度"; }
+  $("save").disabled = false;
+}
+$("save").onclick = async () => {
+  const k = cacheKey(course());
+  if ($("save").disabled) return;
+  if ((await savedNames()).includes(k)) { await caches.delete(k); showSaved(); } else saveCourse(course());
+};
+// GPSの位置から5km以内の、まだ保存していないコースを候補に出す（ゴルフ場に着いてから保存する用）
+let nearShown = "";
+async function showNear(p) {
+  const names = await savedNames();
+  const list = C.map(c => ({ c, d: Math.min(...c.holes.map(h => toHole(p, h))) }))
+    .filter(x => x.d <= 5000 && !names.includes(cacheKey(x.c))).sort((a, b) => a.d - b.d).slice(0, 3);
+  const sig = list.map(x => x.c.name + Math.round(x.d / 100)).join();
+  if (sig === nearShown || $("save").disabled) return;
+  nearShown = sig; $("near").hidden = !list.length; $("near").innerHTML = "";
+  list.forEach(({ c, d }) => $("near").append(Object.assign(document.createElement("button"), {
+    textContent: `近くの ${c.name} を保存（${d < 1000 ? Math.round(d) + "m" : (d / 1000).toFixed(1) + "km"}）`,
+    onclick: async () => { ci = C.indexOf(c); $("course").value = ci; setHole(0); render(); await saveCourse(c); nearShown = ""; showNear(p); }
+  })));
+}
+if ("serviceWorker" in navigator && window.caches) {
+  navigator.serviceWorker.register("sw.js").then(() => {
+    $("offline").hidden = false;
+    // コース名が変わって選べなくなった保存は消す
+    savedNames().then(ns => Promise.all(ns.filter(k => !C.some(c => cacheKey(c) === k)).map(k => caches.delete(k)))).then(showSaved);
+    $("course").addEventListener("change", showSaved);
+  }).catch(() => {});
+}
 if (!C.length) $("msg").textContent = "コースデータ（courses.js）が読み込めませんでした";
 else { toTee(); render(); }
 </script>
