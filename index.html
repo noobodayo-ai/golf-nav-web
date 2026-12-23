@@ -309,7 +309,7 @@ function fromCanvas(ev) {
 }
 
 // ---- GPS（見えている間だけ。時計版と同じく、精度20m超・10秒以上古い値は⚠） ----
-let lastFix = 0;
+let lastFix = 0, pend = null; // pend: 切り替え候補。2回続けて同じ判定のときだけ切り替える（時計版と同じ）
 function nearestHole(p) {
   let best = null;
   C.forEach((c, i) => c.holes.forEach((h, j) => { const d = toHole(p, h); if (!best || d < best.d) best = { d, i, j }; }));
@@ -318,9 +318,11 @@ function nearestHole(p) {
 function onFix(pos) {
   me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
   lastFix = pos.timestamp || Date.now(); stale = pos.coords.accuracy > POOR_ACC_M || Date.now() - lastFix > 10000;
-  // ponytail: 自動ホール判定は最寄りの線分だけ。時計版のバタつき防止（2回連続）は入れていない
   const n = nearestHole(me);
-  if (!stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi)) {
+  const want = !stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi);
+  const twice = want && pend && pend.i === n.i && pend.j === n.j;
+  pend = want && !twice ? n : null;
+  if (twice) {
     const changed = n.i !== ci;
     ci = n.i; pickCourse(ci); setHole(n.j);
     if (changed && !$("offline").hidden) showSaved().catch(() => {});
