@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ゴルフナビ Web 使い方</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg: #eef2ec; --panel: #ffffff; --fg: #1c241d; --muted: #66705f; --line: #d3dacd; --accent: #2f7d4f; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f1410; --panel: #18201a; --fg: #eef3ea; --muted: #97a291; --line: #2c372d; --accent: #6cc48f; color-scheme: dark } }
+body { background: var(--bg); color: var(--fg); font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; font-size: 15px; line-height: 1.7; margin: 0; }
+.wrap { max-width: 640px; margin: 0 auto; padding: 12px 16px 32px; }
+h1 { font-size: 20px; } h2 { font-size: 16px; margin: 0 0 6px; color: var(--accent); }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+ul, ol { padding-left: 1.3em; margin: 0; } li { margin: 2px 0; }
+a { color: var(--accent); } .muted { color: var(--muted); font-size: 13px; }
+</style>
+<div class="wrap">
+<p><a href="./">← ナビに戻る</a></p>
+<h1>ゴルフナビ Web の使い方</h1>
+
+<section><h2>1. コースを選ぶ</h2>
+<ul>
+<li>上の欄にコース名の一部を入れると、一覧が絞り込まれます（ひらがな・カタカナどちらでも可）。</li>
+<li>一覧からコースを選ぶと1番ホールになります。「−」「＋」でホールを替えます。</li>
+</ul></section>
+
+<section><h2>2. GPSを使う（ゴルフ場で）</h2>
+<ul>
+<li>「GPSを使う」を押し、位置情報を許可します。今いる所からグリーンの手前・センター・奥までの距離（ヤード）が出ます。</li>
+<li>コースとホールは自動で切り替わります。誤って切り替わらないよう、2回続けて同じホールと判定したときだけ切り替えます。</li>
+<li>ホールから250m以上離れているとき、GPSの精度が悪いとき（誤差20m超）、手でホールやコースを替えてから30秒の間は、自動では切り替えません。</li>
+<li>位置が古い・精度が悪いときは表示が薄くなります。</li>
+<li>GPSは、このページをブラウザで直接開いたときだけ動きます（他のアプリの中の画面では動かないことがあります）。</li>
+</ul></section>
+
+<section><h2>3. ホール図をタップして測る</h2>
+<ul>
+<li>図をタップすると ✕ 印が付き、今いる所からそこ（バンカーの縁など）までの距離と、印からグリーンまでの距離が出ます。</li>
+<li>印の表示を押すと消えます。</li>
+<li>2グリーンのコースは「Aグリーン」「Bグリーン」で切り替えます。</li>
+</ul></section>
+
+<section><h2>4. 高低差と「打つ距離」</h2>
+<ul>
+<li>「打つ距離」は、高低差の分を足し引きした目安です（打ち上げなら長く、打ち下ろしなら短く）。</li>
+<li>高低差は国土地理院の標高（5mメッシュ）から出しています。</li>
+<li>競技では高低差の表示が使えないことがあります。「競技モード」に印を付けると出しません。</li>
+</ul></section>
+
+<section><h2>5. 飛距離を測る</h2>
+<ol>
+<li>打つ前に「ここから打つ」を押します。</li>
+<li>ボールの所まで行くと、飛んだ距離が出ます。</li>
+<li>次に打つ前に、また「ここから打つ」を押します。</li>
+</ol></section>
+
+<section><h2>6. 圏外でも使う（コースの保存）</h2>
+<ul>
+<li>電波のある所で「このコースを保存（圏外用）」を押すと、そのコースの図と距離のデータを端末に保存します。</li>
+<li>5コースまで保存できます。6つ目を保存すると、一番使っていないものを消します。</li>
+<li>GPSを使っているとき、5km以内に保存していないコースがあれば「近くの〇〇を保存」と出ます。ゴルフ場に着いてから押せば保存できます。</li>
+</ul></section>
+
+<section><h2>7. 家で試す</h2>
+<ul>
+<li>「現在地を動かす」を押してから図をタップすると、そこに立っているものとして距離を試せます（GPSは止まります）。</li>
+<li>「ティーに戻す」で、現在地をティーに戻します。</li>
+</ul></section>
+
+<p class="muted">距離は目安です。ホール図は国土地理院の年度別空中写真を加工して作成しており、今のコースと違う所があります。プレー中は周りの安全を確かめてから画面を見てください。</p>
+<p><a href="./">← ナビに戻る</a></p>
+</div>
