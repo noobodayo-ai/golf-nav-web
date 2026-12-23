@@ -26,7 +26,8 @@ body { background: var(--bg); color: var(--fg); font-family: var(--text); font-s
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: flex; flex-direction: column; gap: 12px; }
 select, button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-select { width: 100%; padding: 10px; }
+select, #q { width: 100%; padding: 10px; }
+#q { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
 button { padding: 10px 14px; cursor: pointer; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
@@ -64,6 +65,7 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
 </style>
 
 <div class="wrap">
+  <input id="q" type="search" placeholder="コース名で絞り込み" aria-label="コース名で絞り込み" autocomplete="off">
   <select id="course" aria-label="コース"></select>
   <div class="row" id="offline" hidden>
     <button id="save">このコースを保存（圏外用）</button>
@@ -170,7 +172,19 @@ let ci = 0, hi = 0, useB = false, me = null, mark = null, moveMe = false, gpsWat
 const course = () => C[ci], hole = () => course().holes[hi];
 const green = () => (useB && hole().greenB) || hole().green;
 
-C.forEach((c, i) => $("course").add(new Option(`${c.name}（${c.holes.length}ホール）`, i)));
+// 全角半角・大小・ひらがなカタカナの違いを無視して部分一致
+const norm = s => s.normalize("NFKC").toLowerCase().replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+function fillCourses(q) {
+  const sel = $("course"), k = norm(q.trim()), hit = C.map((c, i) => i).filter(i => norm(C[i].name).includes(k));
+  sel.length = 0;
+  hit.forEach(i => sel.add(new Option(`${C[i].name}（${C[i].holes.length}ホール）`, i)));
+  if (!hit.length) { sel.add(new Option("該当なし", "")); sel.disabled = true; return; }
+  sel.disabled = false;
+  if (hit.includes(ci)) sel.value = ci; else { sel.value = hit[0]; sel.dispatchEvent(new Event("change")); }
+}
+function pickCourse(i) { if (![...$("course").options].some(o => +o.value === i)) { $("q").value = ""; fillCourses(""); } $("course").value = i; }
+fillCourses("");
+$("q").oninput = e => fillCourses(e.target.value);
 
 function setHole(i) { const n = course().holes.length; hi = (i + n) % n; useB = false; mark = null; }
 function toTee() { const t = hole().tees[0]; me = t ? { lat: t.lat, lon: t.lon } : null; stale = false; }
@@ -308,7 +322,7 @@ function onFix(pos) {
   const n = nearestHole(me);
   if (!stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi)) {
     const changed = n.i !== ci;
-    ci = n.i; $("course").value = ci; setHole(n.j);
+    ci = n.i; pickCourse(ci); setHole(n.j);
     if (changed && !$("offline").hidden) showSaved().catch(() => {});
   }
   if (pos.coords.accuracy <= 200 && !$("offline").hidden) showNear(me).catch(() => {}); // 駐車場など精度が粗くても候補は出す
@@ -412,7 +426,7 @@ async function showNear(p) {
   nearShown = sig; $("near").hidden = !list.length; $("near").innerHTML = "";
   list.forEach(({ c, d }) => $("near").append(Object.assign(document.createElement("button"), {
     textContent: `近くの ${c.name} を保存（${d < 1000 ? Math.round(d) + "m" : (d / 1000).toFixed(1) + "km"}）`,
-    onclick: async () => { ci = C.indexOf(c); $("course").value = ci; setHole(0); render(); await saveCourse(c); nearShown = ""; showNear(p); }
+    onclick: async () => { ci = C.indexOf(c); pickCourse(ci); setHole(0); render(); await saveCourse(c); nearShown = ""; showNear(p); }
   })));
 }
 if ("serviceWorker" in navigator && window.caches) {
