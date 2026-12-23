@@ -45,7 +45,14 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .ab button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 #shot { text-align: center; font-size: 17px; }
 #shot b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
-#mark { text-align: center; font-size: 17px; color: var(--sky); cursor: pointer; }
+#elev { text-align: center; margin-top: 4px; }
+#elev span { display: inline-block; background: #ffd600; color: #000; font-weight: 700; font-size: 17px; padding: 2px 12px; border-radius: 8px; }
+#elev b { font-family: var(--digits); font-variant-numeric: tabular-nums; }
+#elev.dim span { background: #9e9e9e; }
+#mark { display: table; margin: 4px auto 0; text-align: center; font-size: 17px; font-weight: 700; background: #00e5ff; color: #000; padding: 2px 12px; border-radius: 8px; cursor: pointer; }  /* 打つ距離の黄色と分けて水色 */
+#mark[hidden] { display: none; }
+#mark small { font-size: 13px; font-weight: 400; white-space: nowrap; }
+#mark.dim { background: #9e9e9e; }
 #mark b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
 #move[aria-pressed="true"] { border-color: var(--sky); color: var(--sky); }
 #msg { text-align: center; color: var(--warn); font-size: 14px; min-height: 1.4em; }
@@ -75,13 +82,13 @@ canvas { width: 100%; max-width: 100%; aspect-ratio: 3 / 4; display: block; bord
       <div class="unit">センターまで（ヤード）</div>
     </div>
     <div class="fb"><span>手前<b id="front">--</b></span><span>奥<b id="back">--</b></span></div>
-    <div class="fb" id="elev"><span>高低差<b id="dh">--</b></span><span>打つ距離<b id="play">--</b></span></div>
+    <div id="elev"><span>打つ距離 <b id="play">--</b>y（補正 <b id="dh">--</b>y）</span></div>
+    <div id="mark" hidden></div>
     <div class="ab" id="ab" hidden>
       <button id="gA" aria-pressed="true">Aグリーン</button>
       <button id="gB" aria-pressed="false">Bグリーン</button>
     </div>
     <div id="shot" hidden></div>
-    <div id="mark" hidden></div>
     <div id="msg"></div>
   </section>
 
@@ -172,7 +179,7 @@ function toTee() { const t = hole().tees[0]; me = t ? { lat: t.lat, lon: t.lon }
 function render() {
   const h = hole(), g = green();
   $("holeName").innerHTML = "";
-  $("holeName").append(h.label, Object.assign(document.createElement("small"), { textContent: `PAR${h.par}` }));
+  $("holeName").append(h.label, Object.assign(document.createElement("small"), { textContent: `PAR${h.par}${h.rule ? "　" + h.rule : ""}` }));
   $("ab").hidden = !h.greenB;
   $("gA").setAttribute("aria-pressed", !useB); $("gB").setAttribute("aria-pressed", useB);
   let msg = "";
@@ -184,7 +191,7 @@ function render() {
   $("center").textContent = yd(g.center);
   $("center").className = stale ? "stale" : "";
   $("front").textContent = yd(g.front); $("back").textContent = yd(g.back);
-  $("elev").hidden = comp;
+  $("elev").hidden = comp; $("elev").className = stale || !show ? "dim" : "";
   $("shot").hidden = !(shotFrom && me);
   if (shotFrom && me) { $("shot").innerHTML = ""; $("shot").append("飛距離", Object.assign(document.createElement("b"), { textContent: Math.round(dist(shotFrom, me) * YD) }), "yd"); }
   const e0 = !comp && show && elevation(me), e1 = show && elevation(g.center);
@@ -194,8 +201,14 @@ function render() {
   $("mark").hidden = !mark;
   if (mark) {
     $("mark").innerHTML = "";
-    $("mark").append("✕ 印まで", Object.assign(document.createElement("b"), { textContent: yd(mark) }),
-      `yd（印→センター ${Math.round(dist(mark, g.center) * YD)}）`);
+    $("mark").append("✕ 印まで", Object.assign(document.createElement("b"), { textContent: yd(mark) }), "yd", document.createElement("br"));
+    const toC = Object.assign(document.createElement("small"), { textContent: `印→センター ${Math.round(dist(mark, g.center) * YD)}` });
+    if (!comp) {  // 印までの打つ距離（高低差で補正）
+      const e2 = show && elevation(mark), mYd = typeof e0 === "number" && typeof e2 === "number" ? Math.round((e2 - e0) * YD) : null;
+      $("mark").append(`打つ ${mYd === null ? "--" : yd(mark) + mYd}y（補正${mYd === null ? "--" : (mYd >= 0 ? "+" : "") + mYd}y） `);
+    }
+    $("mark").append(toC);
+    $("mark").className = stale || !show ? "dim" : "";
   }
   $("msg").textContent = msg;
   draw();
@@ -262,7 +275,7 @@ function draw() {
     if (me) { ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.strokeStyle = col("fg"); ctx.lineWidth = 2 * dpr;
       ctx.beginPath(); ctx.moveTo(...P(me)); ctx.lineTo(...P(mark)); ctx.stroke(); ctx.setLineDash([]); }
     ctx.beginPath(); ctx.arc(...P(mark), 9 * dpr, 0, 7); ctx.lineWidth = 5 * dpr; ctx.strokeStyle = "#000"; ctx.stroke();
-    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "#ff5a3c"; ctx.stroke(); dot(mark, 2, "#ff5a3c");
+    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = "#00e5ff"; ctx.stroke(); dot(mark, 2, "#00e5ff");
   }
 }
 
