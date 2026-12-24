@@ -2,16 +2,14 @@
 <title>ゴルフナビ Web</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+JP:wght@400;700&display=swap">
 <style>
 /* 上: 時計と同じ距離表示 / 下: ホール図（タップで現在地を置く） */
 :root {
   --bg: #eef2ec; --panel: #ffffff; --fg: #1c241d; --muted: #66705f; --line: #d3dacd;
   --accent: #2f7d4f; --sky: #1f6fa8; --warn: #b26a00;
   --rough: #dfe8d6; --fairway: #9fcf86; --green: #4caf50; --bunker: #e8d9a8; --water: #7fb6e0;
-  --digits: "Barlow Condensed", "Helvetica Neue", Arial, sans-serif;
-  --text: "Noto Sans JP", "Hiragino Sans", system-ui, sans-serif;
+  --digits: "Helvetica Neue", Arial, sans-serif;
+  --text: "Hiragino Sans", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f1410; --panel: #18201a; --fg: #eef3ea; --muted: #97a291; --line: #2c372d;
@@ -45,6 +43,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .ab { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
 .ab button[aria-pressed="true"] { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 #shot { text-align: center; font-size: 17px; }
+#shot.dim { color: var(--muted); }
 #shot b { font-family: var(--digits); font-size: 30px; font-variant-numeric: tabular-nums; margin-inline: 4px; }
 #elev { text-align: center; margin-top: 4px; }
 #elev span { display: inline-block; background: #ffd600; color: #000; font-weight: 700; font-size: 17px; padding: 2px 12px; border-radius: 8px; }
@@ -140,11 +139,11 @@ function demTile(tx, ty) {
   const k = `${tx}/${ty}`;
   if (!(k in tiles)) {
     tiles[k] = undefined; // 読み込み中
-    fetch(`dem/${DZ}/${k}.png`).then(r => r.ok ? r.blob() : Promise.reject())
+    fetch(`dem/${DZ}/${k}.png`).then(r => r.ok ? r.blob() : Promise.reject(r.status))
       .then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))
       .then(bm => { const c = document.createElement("canvas"); c.width = c.height = 256;
         const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(bm, 0, 0); tiles[k] = x.getImageData(0, 0, 256, 256).data; })
-      .catch(() => { tiles[k] = null; }).then(render);
+      .catch(e => { tiles[k] = null; if (e !== 404) setTimeout(() => delete tiles[k], 30000); }).then(render); // 404=データ無しで固定、通信の失敗は30秒後に取り直す
   }
   return tiles[k];
 }
@@ -170,6 +169,7 @@ function elevation(p) {
 let shotFrom = null, comp = false;
 try { comp = localStorage.getItem("comp") === "1"; } catch {}
 let ci = 0, hi = 0, useB = false, me = null, mark = null, moveMe = false, gpsWatch = null, manualUntil = 0, stale = false;
+let teeMe = false, acc = 0, gpsErr = "", resumeGps = false, hint = "", hintUntil = 0; // teeMe: me はティーの仮位置 / hint: 押した操作への短い返事
 const course = () => C[ci], hole = () => course().holes[hi];
 const green = () => (useB && hole().greenB) || hole().green;
 
@@ -178,17 +178,19 @@ const norm = s => s.normalize("NFKC").toLowerCase().replace(/[\u3041-\u3096]/g, 
 function fillCourses(q) {
   const sel = $("course"), k = norm(q.trim()), hit = C.map((c, i) => i).filter(i => norm(C[i].name).includes(k));
   sel.length = 0;
+  const found = hit.length;
+  if (C[ci] && !hit.includes(ci)) hit.unshift(ci); // 絞り込むだけではプレー中のコースを替えない
   hit.forEach(i => sel.add(new Option(`${C[i].name}（${C[i].holes.length}ホール）`, i)));
-  if (!hit.length) { sel.add(new Option("該当なし", "")); sel.disabled = true; return; }
-  sel.disabled = false;
-  if (hit.includes(ci)) sel.value = ci; else { sel.value = hit[0]; sel.dispatchEvent(new Event("change")); }
+  if (!found) sel.add(Object.assign(new Option("該当なし", ""), { disabled: true }));
+  sel.disabled = !hit.length;
+  sel.value = ci;
 }
 function pickCourse(i) { if (![...$("course").options].some(o => +o.value === i)) { $("q").value = ""; fillCourses(""); } $("course").value = i; }
 fillCourses("");
 $("q").oninput = e => fillCourses(e.target.value);
 
-function setHole(i) { const n = course().holes.length; hi = (i + n) % n; useB = false; mark = null; }
-function toTee() { const t = hole().tees[0]; me = t ? { lat: t.lat, lon: t.lon } : null; stale = false; }
+function setHole(i) { const n = course().holes.length; hi = (i + n) % n; mark = null; shotFrom = null; } // Bグリーンはコースが変わったときだけ戻す
+function toTee() { const t = hole().tees[0]; me = t ? { lat: t.lat, lon: t.lon } : null; stale = false; teeMe = true; lastFix = 0; }
 
 // ---- 表示 ----
 function render() {
@@ -200,14 +202,20 @@ function render() {
   let msg = "";
   const show = me && toHole(me, h) <= OFF_COURSE_M;
   if (!me) msg = gpsWatch !== null ? "GPSの位置を待っています…" : "「現在地を動かす」で現在地を置いてください";
+  else if (stale && acc > POOR_ACC_M && gpsWatch !== null) msg = `⚠ 位置の誤差が大きい（約${Math.round(acc)}m）。GPSが安定するまで待ってください`;
   else if (!show) msg = "ホールから離れています（250m以上）";
   else if (stale) msg = "⚠ 位置の精度が低いか、古い値です";
+  else if (teeMe && gpsWatch === null) msg = "ティー（仮の位置）からの距離です。ゴルフ場では「GPSを使う」を押してください";
+  if (gpsErr) msg = gpsErr;
+  if (moveMe) msg = "図をタップした所を現在地にします" + (gpsWatch !== null ? "（GPSは止まります）" : "");
+  if (Date.now() < hintUntil) msg = hint;
+  try { localStorage.setItem("pos", JSON.stringify({ c: course().name, h: hi })); } catch {}
   const yd = p => show ? Math.round(dist(me, p) * YD) : "--";
   $("center").textContent = yd(g.center);
   $("center").className = stale ? "stale" : "";
   $("front").textContent = yd(g.front); $("back").textContent = yd(g.back);
   $("elev").hidden = comp; $("elev").className = stale || !show ? "dim" : "";
-  $("shot").hidden = !(shotFrom && me);
+  $("shot").hidden = !(shotFrom && me); $("shot").className = stale ? "dim" : "";
   if (shotFrom && me) { $("shot").innerHTML = ""; $("shot").append("飛距離", Object.assign(document.createElement("b"), { textContent: Math.round(dist(shotFrom, me) * YD) }), "yd"); }
   const e0 = !comp && show && elevation(me), e1 = show && elevation(g.center);
   const dYd = typeof e0 === "number" && typeof e1 === "number" ? Math.round((e1 - e0) * YD) : null;
@@ -317,14 +325,16 @@ function nearestHole(p) {
   return best;
 }
 function onFix(pos) {
-  me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+  me = { lat: pos.coords.latitude, lon: pos.coords.longitude }; teeMe = false; gpsErr = ""; acc = pos.coords.accuracy;
   lastFix = pos.timestamp || Date.now(); stale = pos.coords.accuracy > POOR_ACC_M || Date.now() - lastFix > 10000;
   const n = nearestHole(me);
-  const want = !stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi);
+  const want = !stale && n && n.d <= OFF_COURSE_M && Date.now() > manualUntil && (n.i !== ci || n.j !== hi)
+    && n.d <= toHole(me, hole()) - 20; // 今のホールより20m以上近いときだけ（Wear OS版の RELEASE_MARGIN と同じ考え方）
   const twice = want && pend && pend.i === n.i && pend.j === n.j;
   pend = want && !twice ? n : null;
   if (twice) {
     const changed = n.i !== ci;
+    if (changed) useB = false;
     ci = n.i; pickCourse(ci); setHole(n.j);
     if (changed && !$("offline").hidden) showSaved().catch(() => {});
   }
@@ -333,22 +343,31 @@ function onFix(pos) {
 }
 function gpsOn(on) {
   if (gpsWatch !== null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+  gpsErr = "";
   $("gps").setAttribute("aria-pressed", on);
   $("gps").textContent = on ? "GPSを止める" : "GPSを使う";
   if (!on) { stale = !!(me && lastFix); return render(); } // 止めた後に残るGPS位置は古くなるので⚠のまま
-  if (!navigator.geolocation) { $("msg").textContent = "このブラウザは位置情報が使えません"; return gpsOn(false); }
-  me = null; lastFix = 0; // ティーの仮位置をGPSの値と見間違えないよう、最初の位置が来るまで距離は出さない
+  if (!navigator.geolocation) { gpsOn(false); gpsErr = "このブラウザは位置情報が使えません"; return render(); }
+  // ティーの仮位置や手で置いた位置はGPSの値と見間違えないよう消す。直前のGPS位置は⚠のまま残す（画面を戻したときの再開用）
+  if (!lastFix) me = null; else stale = true;
   gpsWatch = navigator.geolocation.watchPosition(onFix, e => {
-    navigator.geolocation.clearWatch(gpsWatch);
-    $("gps").setAttribute("aria-pressed", false); $("gps").textContent = "GPSを使う"; gpsWatch = null;
-    $("msg").textContent = e.code === 1 ? "位置情報が許可されていません（この画面ではGPSは使えません）" : "位置が取れませんでした";
+    if (e.code === 1) { // 許可が無いときだけ止める。TIMEOUT・POSITION_UNAVAILABLE は見張りを続ける
+      navigator.geolocation.clearWatch(gpsWatch);
+      $("gps").setAttribute("aria-pressed", false); $("gps").textContent = "GPSを使う"; gpsWatch = null;
+    }
+    gpsErr = e.code === 1 ? "位置情報が許可されていません（この画面ではGPSは使えません）" : "位置が取れていません。GPSを探しています…";
+    stale = !!me; render();
   }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  render();
 }
 setInterval(() => { if (gpsWatch !== null && lastFix && Date.now() - lastFix > 10000 && !stale) { stale = true; render(); } }, 1000);
-document.addEventListener("visibilitychange", () => { if (document.hidden && gpsWatch !== null) gpsOn(false); });
+document.addEventListener("visibilitychange", () => {  // 画面を消している間は止め、戻ったら再開
+  if (document.hidden && gpsWatch !== null) { resumeGps = true; gpsOn(false); }
+  else if (!document.hidden && resumeGps) { resumeGps = false; gpsOn(true); }
+});
 
 // ---- 操作 ----
-$("course").onchange = e => { ci = +e.target.value; setHole(0); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
+$("course").onchange = e => { ci = +e.target.value; useB = false; setHole(0); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
 $("prev").onclick = () => { setHole(hi - 1); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
 $("next").onclick = () => { setHole(hi + 1); manualUntil = Date.now() + 30000; if (gpsWatch === null) toTee(); render(); };
 $("gA").onclick = () => { useB = false; render(); };
@@ -357,12 +376,16 @@ $("tee").onclick = () => { if (gpsWatch !== null) gpsOn(false); toTee(); render(
 $("gps").onclick = () => gpsOn(gpsWatch === null);
 $("map").onclick = ev => {
   const p = fromCanvas(ev);
-  if (moveMe) { if (gpsWatch !== null) gpsOn(false); stale = false; me = p; moveMe = false; $("move").setAttribute("aria-pressed", false); }
+  if (moveMe) { if (gpsWatch !== null) gpsOn(false); stale = false; me = p; teeMe = false; lastFix = 0; moveMe = false; $("move").setAttribute("aria-pressed", false); }
   else mark = p;
   render();
 };
-$("move").onclick = () => { moveMe = !moveMe; $("move").setAttribute("aria-pressed", moveMe); };
-$("shotBtn").onclick = () => { if (me) { shotFrom = { ...me }; render(); } };
+$("move").onclick = () => { moveMe = !moveMe; $("move").setAttribute("aria-pressed", moveMe); render(); };
+$("shotBtn").onclick = () => {
+  if (me && !stale) shotFrom = { ...me };
+  else { hint = !me ? "現在地が無いので記録できません" : "位置が古いか誤差が大きいので記録しません。⚠が消えてから押してください"; hintUntil = Date.now() + 4000; }
+  render();
+};
 $("comp").checked = comp;
 $("comp").onchange = e => { comp = e.target.checked; try { localStorage.setItem("comp", comp ? "1" : "0"); } catch {} render(); };
 $("mark").onclick = () => { mark = null; render(); };
@@ -416,7 +439,10 @@ async function saveCourse(c) {
 $("save").onclick = async () => {
   const k = cacheKey(course());
   if ($("save").disabled) return;
-  if ((await savedNames()).includes(k)) { await caches.delete(k); showSaved(); } else saveCourse(course());
+  if ((await savedNames()).includes(k)) {
+    if (!confirm(`${course().name} の保存を消しますか？圏外では保存し直せません`)) return;
+    await caches.delete(k); showSaved();
+  } else saveCourse(course());
 };
 // GPSの位置から5km以内の、まだ保存していないコースを候補に出す（ゴルフ場に着いてから保存する用）
 let nearShown = "";
@@ -429,17 +455,23 @@ async function showNear(p) {
   nearShown = sig; $("near").hidden = !list.length; $("near").innerHTML = "";
   list.forEach(({ c, d }) => $("near").append(Object.assign(document.createElement("button"), {
     textContent: `近くの ${c.name} を保存（${d < 1000 ? Math.round(d) + "m" : (d / 1000).toFixed(1) + "km"}）`,
-    onclick: async () => { ci = C.indexOf(c); pickCourse(ci); setHole(0); render(); await saveCourse(c); nearShown = ""; showNear(p); }
+    onclick: async () => { ci = C.indexOf(c); useB = false; pickCourse(ci); setHole(0); render(); await saveCourse(c); nearShown = ""; showNear(p); }
   })));
 }
 if ("serviceWorker" in navigator && window.caches) {
   navigator.serviceWorker.register("sw.js").then(() => {
     $("offline").hidden = false;
     // コース名が変わって選べなくなった保存は消す
-    savedNames().then(ns => Promise.all(ns.filter(k => !C.some(c => cacheKey(c) === k)).map(k => caches.delete(k)))).then(showSaved);
+    if (C.length) savedNames().then(ns => Promise.all(ns.filter(k => !C.some(c => cacheKey(c) === k)).map(k => caches.delete(k)))).then(showSaved);
     $("course").addEventListener("change", showSaved);
   }).catch(() => {});
 }
 if (!C.length) $("msg").textContent = "コースデータ（courses.js）が読み込めませんでした";
-else { toTee(); render(); }
+else {
+  try { // 再読み込みやタブの破棄の後も、前のコースとホールに戻す
+    const s = JSON.parse(localStorage.getItem("pos")), i = C.findIndex(c => c.name === s.c);
+    if (i >= 0) { ci = i; pickCourse(i); setHole(+s.h || 0); }
+  } catch {}
+  toTee(); render();
+}
 </script>
